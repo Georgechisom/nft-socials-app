@@ -1,0 +1,20 @@
+.vscode/**
+node_modules
+package-lock.json
+.idea
+.husky
+.yarn
+.env
+.env.example
+.env.local
+
+# yarn / eslint
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/sdks
+!.yarn/versions
+.eslintcache
+.DS_Store
+.vercel
