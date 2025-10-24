@@ -9,18 +9,18 @@ contract OnePostNFTTest is Test {
     OnePostNFT public onePostNFT;
     MockBASE public mockBASE;
 
-    address public user1 = address(0x1);
-    address public user2 = address(0x2);
-    address public user3 = address(0x3);
+    address public user1 = vm.addr(1);
+    address public user2 = vm.addr(2);
+    address public user3 = vm.addr(3);
 
     function setUp() public {
         mockBASE = new MockBASE();
         onePostNFT = new OnePostNFT(address(mockBASE));
 
         // Mint some BASE to users
-        mockBASE.transfer(user1, 1000 * 10**18);
-        mockBASE.transfer(user2, 1000 * 10**18);
-        mockBASE.transfer(user3, 1000 * 10**18);
+        mockBASE.mint(user1, 1000 * 10**18);
+        mockBASE.mint(user2, 1000 * 10**18);
+        mockBASE.mint(user3, 1000 * 10**18);
 
         // Approve the contract to spend tokens
         vm.prank(user1);
@@ -67,12 +67,34 @@ contract OnePostNFTTest is Test {
         assertEq(post.price, 200 * 10**18);
     }
 
-    function testBuyPost() public {
+    function testBuyPostWithETH() public {
+        vm.prank(user1);
+        uint256 tokenId = onePostNFT.createPost("ipfs://QmTest", 1 ether);
+
+        vm.deal(user2, 2 ether);
+        console.log("user2 balance before buyPost:", address(user2).balance);
+        console.log("post price:", onePostNFT.getPostPrice(tokenId));
+
+        vm.prank(user2);
+        onePostNFT.buyPost{value: 1 ether}(tokenId, address(0));
+
+        assertEq(onePostNFT.ownerOf(tokenId), user2);
+
+        OnePostNFT.Post memory post = onePostNFT.getPostByTokenId(tokenId);
+        assertEq(post.currentOwner, user2);
+        assertFalse(post.isForSale);
+        assertEq(post.price, 0);
+
+        assertEq(address(user1).balance, 1 ether);
+        assertEq(address(user2).balance, 1 ether);
+    }
+
+    function testBuyPostWithMockToken() public {
         vm.prank(user1);
         uint256 tokenId = onePostNFT.createPost("ipfs://QmTest", 100 * 10**18);
 
         vm.prank(user2);
-        onePostNFT.buyPost(tokenId);
+        onePostNFT.buyPost(tokenId, address(mockBASE));
 
         assertEq(onePostNFT.ownerOf(tokenId), user2);
 
@@ -82,29 +104,46 @@ contract OnePostNFTTest is Test {
         assertEq(post.price, 0);
 
         // Check balances
-        assertEq(mockBASE.balanceOf(user1), 1100 * 10**18); // Received 100 BASE
-        assertEq(mockBASE.balanceOf(user2), 900 * 10**18); // Paid 100 BASE
+        assertEq(mockBASE.balanceOf(user1), 1100 * 10**18);
+        assertEq(mockBASE.balanceOf(user2), 900 * 10**18);
     }
 
-    function testBuyPostWithRoyalty() public {
+    function testBuyPostWithRoyaltyWithETH() public {
+        vm.prank(user1);
+        uint256 tokenId = onePostNFT.createPost("ipfs://QmTest", 1 ether);
+
+        vm.deal(user2, 2 ether);
+        vm.prank(user2);
+        onePostNFT.buyPost{value: 1 ether}(tokenId, address(0));
+
+        vm.prank(user2);
+        onePostNFT.proposeSell(tokenId, 2 ether);
+
+        vm.deal(user3, 3 ether);
+        vm.prank(user3);
+        onePostNFT.buyPost{value: 2 ether}(tokenId, address(0));
+
+        assertEq(address(user1).balance, 1 ether + (2 ether * 500) / 10000);
+        assertEq(address(user2).balance, 1 ether + (2 ether - (2 ether * 500) / 10000));
+        assertEq(address(user3).balance, 1 ether);
+    }
+
+    function testBuyPostWithRoyaltyWithMockToken() public {
         vm.prank(user1);
         uint256 tokenId = onePostNFT.createPost("ipfs://QmTest", 100 * 10**18);
 
-        // User2 buys from user1
         vm.prank(user2);
-        onePostNFT.buyPost(tokenId);
+        onePostNFT.buyPost(tokenId, address(mockBASE));
 
-        // Now user2 sells to user3
         vm.prank(user2);
         onePostNFT.proposeSell(tokenId, 200 * 10**18);
 
         vm.prank(user3);
-        onePostNFT.buyPost(tokenId);
+        onePostNFT.buyPost(tokenId, address(mockBASE));
 
-        // Check royalties: 5% of 200 = 10 BASE to original author (user1)
-        assertEq(mockBASE.balanceOf(user1), 1100 * 10**18 + 10 * 10**18); // 1100 + 10 = 1110
-        assertEq(mockBASE.balanceOf(user2), 1090 * 10**18); // 900 + 190 = 1090
-        assertEq(mockBASE.balanceOf(user3), 1000 * 10**18 - 200 * 10**18); // 1000 - 200 = 800
+        assertEq(mockBASE.balanceOf(user1), 1000 * 10**18 + 100 * 10**18 + (200 * 10**18 * 500) / 10000);
+        assertEq(mockBASE.balanceOf(user2), 1000 * 10**18 - 100 * 10**18 + (200 * 10**18 - (200 * 10**18 * 500) / 10000));
+        assertEq(mockBASE.balanceOf(user3), 1000 * 10**18 - 200 * 10**18);
     }
 
     function testCancelSell() public {
@@ -180,7 +219,7 @@ contract OnePostNFTTest is Test {
 
         vm.prank(user1);
         vm.expectRevert("Cannot buy own post");
-        onePostNFT.buyPost(tokenId);
+        onePostNFT.buyPost(tokenId, address(mockBASE));
     }
 
     function testCannotProposeSellNotOwner() public {

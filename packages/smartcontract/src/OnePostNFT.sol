@@ -182,7 +182,7 @@ contract OnePostNFT is ERC721 {
         emit SellCancelled(proposalId);
     }
 
-    function buyPost(uint256 tokenId) external {
+    function buyPost(uint256 tokenId, address tokenAddress) external payable {
         Post storage post = posts[tokenId];
         require(post.isForSale, "Post not for sale");
         require(post.currentOwner != msg.sender, "Cannot buy own post");
@@ -194,28 +194,45 @@ contract OnePostNFT is ERC721 {
         // Calculate royalty for original creator (if not primary sale)
         uint256 royaltyAmount = (post.author != seller) ? (price * royaltyPercentage) / 10000 : 0;
 
-        // Transfer BASE tokens
-        IERC20 baseToken = IERC20(baseTokenAddress);
+        if (tokenAddress == address(0)) {
+            // ETH payment
+            require(msg.value == price, "Incorrect ETH amount sent");
 
-        // Check ERC20 allowance and balance
-        require(
-            baseToken.allowance(msg.sender, address(this)) >= price,
-            "Insufficient ERC20 allowance"
-        );
-        require(
-            baseToken.balanceOf(msg.sender) >= price,
-            "Insufficient ERC20 balance"
-        );
+            // Transfer royalty to original author if applicable
+            if (royaltyAmount > 0) {
+                payable(post.author).transfer(royaltyAmount);
+            }
 
-        // Transfer royalty to original author if applicable
-        if (royaltyAmount > 0) {
-            baseToken.safeTransferFrom(msg.sender, post.author, royaltyAmount);
-        }
+            // Transfer remaining amount to seller
+            uint256 sellerAmount = price - royaltyAmount;
+            if (sellerAmount > 0) {
+                payable(seller).transfer(sellerAmount);
+            }
+        } else {
+            // ERC20 token payment
+            require(tokenAddress == baseTokenAddress, "Invalid token address");
+            IERC20 baseToken = IERC20(baseTokenAddress);
 
-        // Transfer remaining amount to seller
-        uint256 sellerAmount = price - royaltyAmount;
-        if (sellerAmount > 0) {
-            baseToken.safeTransferFrom(msg.sender, seller, sellerAmount);
+            // Check ERC20 allowance and balance
+            require(
+                baseToken.allowance(msg.sender, address(this)) >= price,
+                "Insufficient ERC20 allowance"
+            );
+            require(
+                baseToken.balanceOf(msg.sender) >= price,
+                "Insufficient ERC20 balance"
+            );
+
+            // Transfer royalty to original author if applicable
+            if (royaltyAmount > 0) {
+                baseToken.safeTransferFrom(msg.sender, post.author, royaltyAmount);
+            }
+
+            // Transfer remaining amount to seller
+            uint256 sellerAmount = price - royaltyAmount;
+            if (sellerAmount > 0) {
+                baseToken.safeTransferFrom(msg.sender, seller, sellerAmount);
+            }
         }
 
         // Execute sale - transfer NFT
